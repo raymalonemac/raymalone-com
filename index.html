@@ -194,5 +194,33 @@ void main() {
   })(start);
 })();
 </script>
+<script>
+(function () {
+  // Six quick clicks anywhere and the page hands you over to the lab.
+  var LAB    = 'https://raymalonemac.github.io/';
+  var WINDOW = 2000;
+  var NEEDED = 6;
+
+  var hits = [];
+  var going = false;
+
+  addEventListener('pointerdown', function () {
+    if (going) return;
+
+    var now = performance.now();
+    hits.push(now);
+    while (hits.length && now - hits[0] > WINDOW) hits.shift();
+    if (hits.length < NEEDED) return;
+
+    going = true;
+    var veil = document.createElement('div');
+    veil.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;' +
+                         'transition:opacity .32s ease;pointer-events:none;z-index:9';
+    document.body.appendChild(veil);
+    requestAnimationFrame(function () { veil.style.opacity = '1'; });
+    setTimeout(function () { location.href = LAB; }, 320);
+  });
+})();
+</script>
 </body>
 </html>
