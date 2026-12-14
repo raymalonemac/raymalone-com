@@ -5,65 +5,236 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hello world</title>
 <style>
-  :root {
-    --bg:     #e9ebf0;
-    --ink:    #2b2d36;
-    --accent: #6c5ce7;
-    --light:  #ffffff;
-    --dark:   #c3c7d1;
-  }
-
-  * { box-sizing: border-box; }
-
   html, body {
     height: 100%;
     margin: 0;
+    background: #000;
+    overflow: hidden;
   }
 
-  body {
+  canvas {
+    position: fixed;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .stage {
+    position: fixed;
+    inset: 0;
     display: grid;
     place-items: center;
-    padding: 24px;
-    background: var(--bg);
-    color: var(--ink);
-    font: 400 16px/1.5 "Inter", "Helvetica Neue", -apple-system, system-ui, sans-serif;
-    -webkit-font-smoothing: antialiased;
-  }
-
-  .card {
-    padding: 72px 84px;
-    border-radius: 28px;
-    background: var(--bg);
-    box-shadow:
-      -10px -10px 24px var(--light),
-       12px  12px 28px var(--dark);
+    pointer-events: none;
   }
 
   h1 {
     margin: 0;
-    font-size: clamp(2rem, 7vw, 3.25rem);
-    font-weight: 600;
-    letter-spacing: -0.02em;
+    color: #f4eceb;
+    font: 600 clamp(2rem, 9vw, 5rem)/1 "Helvetica Neue", -apple-system, system-ui, sans-serif;
+    letter-spacing: -0.03em;
+    text-shadow:
+       0  0  18px rgba(255, 32, 24, 0.55),
+       0  0  60px rgba(190, 10, 10, 0.45),
+       0  2px  0  rgba(0, 0, 0, 0.6);
+    mix-blend-mode: screen;
   }
 
   h1::after {
     content: "";
     display: block;
-    width: 44px;
-    height: 4px;
-    margin-top: 22px;
-    border-radius: 2px;
-    background: var(--accent);
+    width: 48px;
+    height: 3px;
+    margin: 26px auto 0;
+    background: #ff2a18;
+    box-shadow: 0 0 14px rgba(255, 42, 24, 0.9);
   }
 
-  @media (max-width: 480px) {
-    .card { padding: 48px 40px; }
+  .noscript {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: #f4eceb;
+    font: 400 15px/1.5 system-ui, sans-serif;
   }
 </style>
 </head>
 <body>
-  <main class="card">
-    <h1>Hello world</h1>
-  </main>
+<canvas id="gl"></canvas>
+<div class="stage"><h1>Hello world</h1></div>
+
+<script id="vs" type="x-shader/x-vertex">
+attribute vec2 a_pos;
+void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }
+</script>
+
+<script id="fs" type="x-shader/x-fragment">
+precision highp float;
+
+uniform vec2  u_res;
+uniform vec2  u_mouse;
+uniform float u_time;
+
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i),                hash(i + vec2(1.0, 0.0)), u.x),
+             mix(hash(i + vec2(0.0,1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+// Five octaves, each rotated so the layers never line up into a grid.
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  mat2  m = mat2(1.6, 1.2, -1.2, 1.6);
+  for (int i = 0; i < 5; i++) {
+    v += a * noise(p);
+    p  = m * p;
+    a *= 0.5;
+  }
+  return v;
+}
+
+// Contour rings cut out of the field. Offsetting the phase per channel
+// gives the fringing without evaluating the whole field three times.
+float band(float f, float t) {
+  float s = fract(f * 7.0 - t * 0.25);
+  return smoothstep(0.0, 0.42, s) * smoothstep(1.0, 0.58, s);
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy - 0.5 * u_res) / min(u_res.x, u_res.y);
+  float t = u_time;
+
+  vec2 par = (u_mouse - 0.5) * 0.35;
+  vec2 p = uv * 2.4 + par;
+
+  float ang = 0.06 * t;
+  p = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * p;
+
+  // Two rounds of domain warping: the field drags itself around.
+  vec2 q = vec2(fbm(p + 0.09 * t), fbm(p + vec2(5.2, 1.3)));
+  vec2 r = vec2(fbm(p + 3.4 * q + vec2(1.7, 9.2) + 0.12 * t),
+                fbm(p + 3.4 * q + vec2(8.3, 2.8) - 0.09 * t));
+  float f = fbm(p + 3.2 * r);
+
+  float bR = band(f + 0.016, t);
+  float bG = band(f,         t);
+  float bB = band(f - 0.016, t);
+
+  // Ridges: thin hot filaments along the contour edges.
+  float ridge = abs(fract(f * 11.0 - t * 0.2) - 0.5) * 2.0;
+  float fil   = pow(1.0 - ridge, 14.0);
+
+  float depth = smoothstep(0.25, 0.95, f);
+  float pulse = 0.5 + 0.5 * sin(t * 0.7 - length(uv) * 3.4);
+
+  vec3 black  = vec3(0.016, 0.008, 0.010);
+  vec3 blood  = vec3(0.34,  0.015, 0.030);
+  vec3 red    = vec3(0.86,  0.075, 0.055);
+  vec3 ember  = vec3(1.00,  0.42,  0.22);
+
+  vec3 col = mix(black, blood, depth);
+  col = mix(col, red, vec3(bR, bG, bB) * (0.55 + 0.35 * pulse));
+  col += ember * fil * (0.35 + 0.4 * pulse);
+  col += red * pow(max(0.0, 1.0 - length(uv - par * 2.0) * 1.1), 3.0) * 0.14;
+
+  // Scanlines, grain, vignette.
+  col *= 0.88 + 0.12 * sin(gl_FragCoord.y * 1.9 + t * 1.5);
+  col += (hash(gl_FragCoord.xy + fract(t) * 97.3) - 0.5) * 0.055;
+  col *= smoothstep(1.45, 0.35, length(uv));
+
+  col = pow(max(col, 0.0), vec3(0.92));
+  gl_FragColor = vec4(col, 1.0);
+}
+</script>
+
+<script>
+(function () {
+  var canvas = document.getElementById('gl');
+  var gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+
+  if (!gl) {
+    document.body.innerHTML = '<div class="noscript">Hello world</div>';
+    return;
+  }
+
+  function compile(type, src) {
+    var s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      console.error(gl.getShaderInfoLog(s));
+      return null;
+    }
+    return s;
+  }
+
+  var vs = compile(gl.VERTEX_SHADER,   document.getElementById('vs').textContent);
+  var fs = compile(gl.FRAGMENT_SHADER, document.getElementById('fs').textContent);
+  if (!vs || !fs) return;
+
+  var prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    console.error(gl.getProgramInfoLog(prog));
+    return;
+  }
+  gl.useProgram(prog);
+
+  var buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+  var loc = gl.getAttribLocation(prog, 'a_pos');
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+  var uRes   = gl.getUniformLocation(prog, 'u_res');
+  var uTime  = gl.getUniformLocation(prog, 'u_time');
+  var uMouse = gl.getUniformLocation(prog, 'u_mouse');
+
+  // Cap the pixel ratio: five octaves of noise twice-warped is enough work
+  // without also paying for a retina backing store.
+  var mouse = [0.5, 0.5];
+  var target = [0.5, 0.5];
+
+  function resize() {
+    var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    canvas.width  = Math.floor(innerWidth  * dpr);
+    canvas.height = Math.floor(innerHeight * dpr);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+  }
+  addEventListener('resize', resize);
+  resize();
+
+  function point(x, y) {
+    target[0] = x / innerWidth;
+    target[1] = 1.0 - y / innerHeight;
+  }
+  addEventListener('mousemove', function (e) { point(e.clientX, e.clientY); });
+  addEventListener('touchmove', function (e) {
+    if (e.touches[0]) point(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: true });
+
+  var start = performance.now();
+  (function frame(now) {
+    mouse[0] += (target[0] - mouse[0]) * 0.045;
+    mouse[1] += (target[1] - mouse[1]) * 0.045;
+    gl.uniform2f(uRes, canvas.width, canvas.height);
+    gl.uniform2f(uMouse, mouse[0], mouse[1]);
+    gl.uniform1f(uTime, (now - start) / 1000);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    requestAnimationFrame(frame);
+  })(start);
+})();
+</script>
 </body>
 </html>
