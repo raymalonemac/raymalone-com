@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hello world</title>
+<title>raymalone.com</title>
 <style>
   html, body {
     height: 100%;
@@ -20,49 +20,10 @@
     height: 100%;
   }
 
-  .stage {
-    position: fixed;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    pointer-events: none;
-  }
-
-  h1 {
-    margin: 0;
-    color: #f4eceb;
-    font: 600 clamp(2rem, 9vw, 5rem)/1 "Helvetica Neue", -apple-system, system-ui, sans-serif;
-    letter-spacing: -0.03em;
-    text-shadow:
-       0  0  18px rgba(255, 32, 24, 0.55),
-       0  0  60px rgba(190, 10, 10, 0.45),
-       0  2px  0  rgba(0, 0, 0, 0.6);
-    mix-blend-mode: screen;
-  }
-
-  h1::after {
-    content: "";
-    display: block;
-    width: 48px;
-    height: 3px;
-    margin: 26px auto 0;
-    background: #ff2a18;
-    box-shadow: 0 0 14px rgba(255, 42, 24, 0.9);
-  }
-
-  .noscript {
-    position: fixed;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    color: #f4eceb;
-    font: 400 15px/1.5 system-ui, sans-serif;
-  }
 </style>
 </head>
 <body>
 <canvas id="gl"></canvas>
-<div class="stage"><h1>Hello world</h1></div>
 
 <script id="vs" type="x-shader/x-vertex">
 attribute vec2 a_pos;
@@ -104,8 +65,8 @@ float fbm(vec2 p) {
 // Contour rings cut out of the field. Offsetting the phase per channel
 // gives the fringing without evaluating the whole field three times.
 float band(float f, float t) {
-  float s = fract(f * 7.0 - t * 0.25);
-  return smoothstep(0.0, 0.42, s) * smoothstep(1.0, 0.58, s);
+  float s = abs(fract(f * 7.0 - t * 0.25) - 0.5) * 2.0;
+  return pow(1.0 - s, 3.0);
 }
 
 void main() {
@@ -132,7 +93,7 @@ void main() {
   float ridge = abs(fract(f * 11.0 - t * 0.2) - 0.5) * 2.0;
   float fil   = pow(1.0 - ridge, 14.0);
 
-  float depth = smoothstep(0.25, 0.95, f);
+  float depth = pow(smoothstep(0.38, 1.00, f), 1.6);
   float pulse = 0.5 + 0.5 * sin(t * 0.7 - length(uv) * 3.4);
 
   vec3 black  = vec3(0.016, 0.008, 0.010);
@@ -141,14 +102,14 @@ void main() {
   vec3 ember  = vec3(1.00,  0.42,  0.22);
 
   vec3 col = mix(black, blood, depth);
-  col = mix(col, red, vec3(bR, bG, bB) * (0.55 + 0.35 * pulse));
-  col += ember * fil * (0.35 + 0.4 * pulse);
-  col += red * pow(max(0.0, 1.0 - length(uv - par * 2.0) * 1.1), 3.0) * 0.14;
+  col = mix(col, red, vec3(bR, bG, bB) * (0.68 + 0.32 * pulse));
+  col += ember * fil * (0.45 + 0.45 * pulse);
+  col += red * pow(max(0.0, 1.0 - length(uv - par * 2.0) * 1.1), 3.0) * 0.09;
 
   // Scanlines, grain, vignette.
   col *= 0.88 + 0.12 * sin(gl_FragCoord.y * 1.9 + t * 1.5);
   col += (hash(gl_FragCoord.xy + fract(t) * 97.3) - 0.5) * 0.055;
-  col *= smoothstep(1.45, 0.35, length(uv));
+  col *= smoothstep(1.25, 0.28, length(uv));
 
   col = pow(max(col, 0.0), vec3(0.92));
   gl_FragColor = vec4(col, 1.0);
@@ -160,10 +121,7 @@ void main() {
   var canvas = document.getElementById('gl');
   var gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
 
-  if (!gl) {
-    document.body.innerHTML = '<div class="noscript">Hello world</div>';
-    return;
-  }
+  if (!gl) return;
 
   function compile(type, src) {
     var s = gl.createShader(type);
