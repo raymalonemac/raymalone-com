@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Mac mini — état</title>
+<style>
+  :root { --bg:#050203; --panel:#120709; --line:#2a1013; --ink:#f3e9ea; --dim:#9c8587; --red:#e0283a; --red2:#ff5a68; --ok:#3ccf7a; --warn:#f0b43c; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif; }
+  body { min-height:100vh; background:radial-gradient(120% 70% at 50% -10%, #2b070c 0%, var(--bg) 60%); }
+  main { max-width:980px; margin:0 auto; padding:24px 16px 60px; }
+  header { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:18px; }
+  h1 { font-size:13px; letter-spacing:.32em; text-transform:uppercase; color:var(--red2); margin:0; font-weight:600; }
+  h2 { font-size:12px; letter-spacing:.16em; text-transform:uppercase; color:var(--dim); margin:0 0 12px; font-weight:600; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:16px; margin-bottom:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
+  .stat { background:#000; border:1px solid var(--line); border-radius:14px; padding:12px; }
+  .stat .k { font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--dim); }
+  .stat .v { font-size:22px; font-variant-numeric:tabular-nums; margin-top:2px; }
+  .stat .s { font-size:12px; color:var(--dim); margin-top:2px; }
+  .bar { height:6px; background:#1e0b0e; border-radius:9px; margin-top:8px; overflow:hidden; }
+  .bar i { display:block; height:100%; background:var(--ok); border-radius:9px; transition:width .4s; }
+  .bar i.mid { background:var(--warn); } .bar i.hi { background:var(--red); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th { text-align:left; font-weight:500; color:var(--dim); font-size:11px; letter-spacing:.1em; text-transform:uppercase; padding:6px 6px; border-bottom:1px solid var(--line); }
+  td { padding:7px 6px; border-bottom:1px solid #1a0a0c; vertical-align:top; font-variant-numeric:tabular-nums; }
+  td.cmd { color:var(--dim); font-family:ui-monospace,Menlo,monospace; font-size:11px; word-break:break-all; max-width:340px; }
+  .scroll { overflow-x:auto; }
+  button { font:inherit; border:0; border-radius:10px; cursor:pointer; }
+  .b { padding:6px 10px; font-size:13px; background:#000; color:var(--ink); border:1px solid var(--line); white-space:nowrap; }
+  .b:hover { border-color:var(--red); }
+  .b.sure { background:var(--red); color:#fff; border-color:var(--red); }
+  .go { padding:14px 22px; font-size:17px; font-weight:600; color:#fff; background:linear-gradient(180deg,var(--red2),var(--red)); box-shadow:0 8px 30px -8px rgba(224,40,58,.7); }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#444; margin-right:7px; vertical-align:1px; }
+  .dot.on { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+  .dot.off { background:var(--red); }
+  input[type=text] { background:#000; color:var(--ink); border:1px solid var(--line); border-radius:10px; padding:8px 12px; font:inherit; outline:none; }
+  input[type=text]:focus { border-color:var(--red); }
+  pre { margin:0; background:#000; border:1px solid var(--line); border-radius:12px; padding:10px; font:11px/1.5 ui-monospace,Menlo,monospace; color:#d9c6c8; max-height:260px; overflow:auto; white-space:pre-wrap; word-break:break-all; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; }
+  .tabs .b.on { border-color:var(--red); color:var(--red2); }
+  #msg { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:#000; border:1px solid var(--red); border-radius:12px; padding:10px 16px; font-size:14px; opacity:0; transition:opacity .3s; pointer-events:none; max-width:90vw; }
+  #msg.on { opacity:1; }
+  .muted { color:var(--dim); font-size:13px; }
+  .live { color:var(--ok); }
+  #gate { text-align:center; padding:60px 16px; }
+  #gate p { color:var(--dim); }
+  #gate .code { display:flex; gap:10px; justify-content:center; margin-top:18px; flex-wrap:wrap; }
+  #gate input { width:180px; text-align:center; font-size:20px; letter-spacing:.2em; }
+  .flag { font-size:15px; margin-right:4px; }
+  .hidden { display:none !important; }
+  @media (max-width:640px) { .hide-sm { display:none; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Mac mini</h1><span class="muted" id="when"></span></header>
+
+  <section id="gate" class="card hidden">
+    <div style="font-size:42px">🔒</div>
+    <p id="gateText">Entrer avec Face ID ou Touch ID.</p>
+    <button class="go" id="enter">Entrer</button>
+    <div id="addBox" class="hidden">
+      <p style="margin-top:26px">Appareil pas encore ajouté ? Lance <b>~/voice-engine/mini.sh</b> sur le Mac mini et tape le code qu’il affiche.</p>
+      <div class="code"><input type="text" id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="code"><button class="go" id="add">Ajouter cet appareil</button></div>
+    </div>
+    <p id="gateErr" style="color:var(--red2)"></p>
+  </section>
+
+  <div id="app" class="hidden">
+    <section class="card"><h2><span id="mname">Machine</span><span class="muted" id="msub"></span></h2><div class="grid" id="stats"></div></section>
+
+    <section class="card"><h2>Services <span class="muted">redémarrer · arrêter · démarrer</span></h2>
+      <div class="scroll"><table><thead><tr><th>Service</th><th>État</th><th class="hide-sm">Commande</th><th></th></tr></thead><tbody id="svc"></tbody></table></div></section>
+
+    <section class="card"><h2><span>VR Lab · visiteurs</span><button class="b" id="clearV">Effacer la liste</button></h2>
+      <div id="vNow"></div>
+      <div class="scroll"><table><thead><tr><th>Nom</th><th>Arrivé</th><th>Durée</th><th>D’où</th><th>Adresse IP</th><th class="hide-sm">Appareil</th><th class="hide-sm">Espaces</th></tr></thead><tbody id="vPast"></tbody></table></div>
+      <p class="muted" id="vNote"></p></section>
+
+    <section class="card"><h2><span>Processus <span class="muted" id="pcount"></span></span><input type="text" id="filter" placeholder="Filtrer…"></h2>
+      <div class="scroll"><table><thead><tr><th>Nom</th><th>PID</th><th>CPU</th><th>Mémoire</th><th class="hide-sm">Depuis</th><th class="hide-sm">Commande</th><th></th></tr></thead><tbody id="procs"></tbody></table></div></section>
+
+    <section class="card"><h2>Ports ouverts</h2><div class="scroll"><table><thead><tr><th>Programme</th><th>PID</th><th>Adresse</th></tr></thead><tbody id="ports"></tbody></table></div></section>
+
+    <section class="card"><h2><span>Journaux</span><span class="tabs" id="logTabs"></span></h2><pre id="log"></pre></section>
+
+    <section class="card"><h2>Appareils qui peuvent entrer</h2><div id="keys"></div>
+      <p class="muted">Pour en ajouter un : lancer ~/voice-engine/mini.sh sur le Mac mini, puis ouvrir cette page sur l’appareil.</p>
+      <button class="b" id="logout">Se déconnecter ici</button></section>
+    <p class="muted">Villes et pays : base IP to City Lite de <a href="https://db-ip.com" style="color:var(--dim)">DB-IP</a> (CC BY 4.0), consultée sur le Mac mini.</p>
+  </div>
+</main>
+<div id="msg"></div>
+<script>
+const SERVER = 'https://vrlab.raymalone.com/mini';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+let token = (() => { try { return localStorage.getItem('miniToken') || ''; } catch { return ''; } })();
+let data = null, logTab = null, timer = null;
+
+function toast(t) { const m = $('msg'); m.textContent = t; m.classList.add('on'); clearTimeout(m._t); m._t = setTimeout(() => m.classList.remove('on'), 3500); }
+async function call(path, body = {}) {
+  const r = await fetch(SERVER + path, { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ ...body, token }) });
+  const j = await r.json().catch(() => ({ error:'Réponse illisible.' }));
+  if (r.status === 403 && j.error === 'login') { showGate(); throw new Error('login'); }
+  if (!r.ok) throw new Error(j.error || ('Erreur ' + r.status));
+  return j;
+}
+
+// ---- passkeys ----
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb64u = s => Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
+function saveToken(t) { token = t; try { localStorage.setItem('miniToken', t); } catch {} }
+function deviceName() { const u = navigator.userAgent; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Macintosh/.test(u) ? 'Mac' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows' : 'appareil'; }
+
+async function showGate() {
+  clearInterval(timer); $('app').classList.add('hidden'); $('gate').classList.remove('hidden'); $('gateErr').textContent = '';
+  if (!window.PublicKeyCredential) { $('gateText').textContent = 'Ce navigateur ne connaît pas les clés d’accès.'; $('enter').classList.add('hidden'); return; }
+  try {
+    const c = await (await fetch(SERVER + '/challenge', { method:'POST', headers:{ 'content-type':'application/json' }, body:'{}' })).json();
+    if (c.error) throw new Error(c.error);
+    $('addBox').classList.toggle('hidden', !c.setup && c.ids.length > 0);
+    $('enter').classList.toggle('hidden', !c.ids.length);
+    if (!c.ids.length) $('gateText').textContent = 'Aucun appareil encore. Ajoute celui-ci.';
+  } catch (e) { $('gateErr').textContent = 'Le Mac mini ne répond pas (' + e.message + ').'; }
+}
+async function challenge() {
+  const c = await (await fetch(SERVER + '/challenge', { method:'POST', headers:{ 'content-type':'application/json' }, body:'{}' })).json();
+  if (c.error) throw new Error(c.error); return c;
+}
+$('enter').onclick = async () => {
+  $('gateErr').textContent = '';
+  try {
+    const c = await challenge();
+    const cred = await navigator.credentials.get({ publicKey:{ challenge:unb64u(c.challenge), rpId:c.rpId, userVerification:'required', timeout:60000,
+      allowCredentials:c.ids.map(id => ({ type:'public-key', id:unb64u(id) })) } });
+    const r = cred.response;
+    const j = await (await fetch(SERVER + '/login', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({
+      id:cred.id, clientData:b64u(r.clientDataJSON), authData:b64u(r.authenticatorData), sig:b64u(r.signature) }) })).json();
+    if (j.error) throw new Error(j.error);
+    saveToken(j.token); start();
+  } catch (e) { $('gateErr').textContent = e.name === 'NotAllowedError' ? 'Annulé.' : e.message; $('addBox').classList.remove('hidden'); }
+};
+$('add').onclick = async () => {
+  $('gateErr').textContent = '';
+  try {
+    const c = await challenge();
+    const cred = await navigator.credentials.create({ publicKey:{ challenge:unb64u(c.challenge), rp:{ id:c.rpId, name:'Mac mini' },
+      user:{ id:crypto.getRandomValues(new Uint8Array(16)), name:'mac-mini', displayName:'Mac mini' },
+      pubKeyCredParams:[{ type:'public-key', alg:-7 }], timeout:60000, attestation:'none',
+      excludeCredentials:c.ids.map(id => ({ type:'public-key', id:unb64u(id) })),
+      authenticatorSelection:{ residentKey:'preferred', userVerification:'required' } } });
+    const pub = cred.response.getPublicKey && cred.response.getPublicKey();
+    if (!pub) throw new Error('Ce navigateur ne donne pas la clé (mets-le à jour).');
+    const j = await (await fetch(SERVER + '/register', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({
+      code:$('code').value.trim(), id:cred.id, clientData:b64u(cred.response.clientDataJSON), pub:b64u(pub), name:deviceName() }) })).json();
+    if (j.error) throw new Error(j.error);
+    saveToken(j.token); toast('Appareil ajouté.'); start();
+  } catch (e) { $('gateErr').textContent = e.name === 'NotAllowedError' ? 'Annulé.' : e.name === 'InvalidStateError' ? 'Cet appareil est déjà ajouté : touche Entrer.' : e.message; }
+};
+$('logout').onclick = () => { try { localStorage.removeItem('miniToken'); } catch {} token = ''; showGate(); };
+
+// ---- drawing ----
+const GB = b => (b / 1073741824).toFixed(1) + ' Go';
+const MB = b => b >= 1073741824 ? GB(b) : (b / 1048576).toFixed(0) + ' Mo';
+const pct = (v, el) => { const c = v > 85 ? 'hi' : v > 65 ? 'mid' : ''; return `<div class="bar"><i class="${c}" style="width:${Math.min(100, Math.max(0, v || 0))}%"></i></div>`; };
+const dur = s => { s = Math.max(0, Math.round(s)); const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d} j ${h} h` : h ? `${h} h ${m} min` : m ? `${m} min` : `${s} s`; };
+const when = ms => { if (!ms) return ''; const d = new Date(ms), now = new Date();
+  const t = d.toLocaleTimeString('fr-CA', { hour:'2-digit', minute:'2-digit' });
+  return d.toDateString() === now.toDateString() ? t : d.toLocaleDateString('fr-CA', { day:'numeric', month:'short' }) + ' ' + t; };
+const flag = cc => cc && cc.length === 2 ? String.fromCodePoint(...[...cc.toUpperCase()].map(c => 127397 + c.charCodeAt(0))) : '';
+const place = v => [v.city, v.region, v.country].filter(Boolean).join(', ') || (v.cc ? v.cc : '—');
+
+function stat(k, v, s, p) { return `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ''}${p != null ? pct(p) : ''}</div>`; }
+function draw() {
+  const m = data.machine;
+  $('when').textContent = 'mis à jour ' + new Date().toLocaleTimeString('fr-CA');
+  $('mname').textContent = m.name || 'Mac mini';
+  $('msub').textContent = [m.chip, 'macOS ' + m.macos, m.ip].filter(Boolean).join(' · ');
+  const memP = m.mem.total ? m.mem.used / m.mem.total * 100 : 0, diskP = m.disk.total ? m.disk.used / m.disk.total * 100 : 0;
+  $('stats').innerHTML =
+    stat('Processeur', (m.cpu ?? '?') + ' %', `charge ${m.load.map(x => x.toFixed(2)).join(' · ')} · ${m.cores} cœurs`, m.cpu) +
+    stat('Mémoire', GB(m.mem.used) + ' / ' + GB(m.mem.total), `compressée ${GB(m.mem.compressed)} · échange ${MB(m.swap_used)}` + (m.mem_free_pct != null ? ` · libre ${m.mem_free_pct} %` : ''), memP) +
+    stat('Puce graphique', (m.gpu.busy ?? '?') + ' %', m.gpu.mem ? 'mémoire ' + GB(m.gpu.mem) : '', m.gpu.busy) +
+    stat('Disque', GB(m.disk.free) + ' libres', 'sur ' + GB(m.disk.total), diskP) +
+    stat('Allumé depuis', m.uptime_s ? dur(m.uptime_s) : '?', 'température : ' + m.thermal) +
+    stat('Processus', data.process_count, data.services.filter(s => s.running).length + ' services actifs');
+
+  $('svc').innerHTML = data.services.map(s => `<tr>
+    <td><span class="dot ${s.running ? 'on' : s.loaded ? '' : 'off'}"></span>${esc(s.name)}</td>
+    <td>${s.running ? 'tourne' + (s.pid ? ' · ' + s.pid : '') : s.loaded ? (s.every ? 'attend (toutes les ' + s.every + ' s)' : 'arrêté' + (s.last_exit && s.last_exit !== '0' ? ' · sortie ' + esc(s.last_exit) : '')) : 'pas chargé'}</td>
+    <td class="cmd hide-sm">${esc(s.cmd)}</td>
+    <td style="text-align:right">${s.loaded || s.kind === 'pm2' ? `<button class="b" data-do="restart" data-kind="${s.kind}" data-id="${esc(s.id)}">Redémarrer</button> ` : ''}${s.running || (s.loaded && s.kind === 'agent') ? `<button class="b" data-do="stop" data-kind="${s.kind}" data-id="${esc(s.id)}">Arrêter</button>` : `<button class="b" data-do="start" data-kind="${s.kind}" data-id="${esc(s.id)}">Démarrer</button>`}</td></tr>`).join('');
+
+  const V = data.visitors || { now:[], past:[] };
+  $('vNow').innerHTML = V.now.length ? '<p class="live">● Dans le lab maintenant : ' + V.now.map(v => `<b>${esc(v.name)}</b> (${esc(v.space)}, ${flag(v.cc)} ${esc(place(v))}, ${esc(v.ip)})`).join(' · ') + '</p>' : '<p class="muted">Personne dans le lab en ce moment.</p>';
+  $('vPast').innerHTML = V.past.length ? V.past.map(v => `<tr><td>${esc(v.name)}</td><td>${when(v.in)}</td><td>${v.out ? dur((v.out - v.in) / 1000) : ''}</td>
+    <td><span class="flag">${flag(v.cc)}</span>${esc(place(v))}</td><td class="cmd">${esc(v.ip)}</td><td class="hide-sm">${esc(v.device)}</td><td class="hide-sm muted">${esc((v.spaces || []).filter(Boolean).join(', '))}</td></tr>`).join('')
+    : '<tr><td colspan="7" class="muted">Aucune visite notée.</td></tr>';
+  $('vNote').textContent = (V.total ? V.total + ' visites gardées sur le Mac mini.' : '') + (V.relay === false ? ' Le relais du lab ne répond pas.' : '');
+
+  drawProcs();
+  $('ports').innerHTML = data.ports.map(p => `<tr><td>${esc(p.name)}</td><td>${p.pid}</td><td class="cmd">${esc(p.addr)}</td></tr>`).join('');
+
+  const names = Object.keys(data.logs); if (!logTab || !names.includes(logTab)) logTab = names[0];
+  $('logTabs').innerHTML = names.map(n => `<button class="b ${n === logTab ? 'on' : ''}" data-log="${esc(n)}">${esc(n)}</button>`).join('');
+  const pre = $('log'), atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+  pre.textContent = (data.logs[logTab] || []).join('\n') || '(vide)';
+  if (atEnd) pre.scrollTop = pre.scrollHeight;
+
+  $('keys').innerHTML = (data.passkeys || []).map((k, i) => `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #1a0a0c"><span>🔑 ${esc(k.name)} <span class="muted">· ajouté ${esc(k.added)}</span></span><button class="b" data-do="forget-passkey" data-id="${i}">Retirer</button></div>`).join('');
+}
+function drawProcs() {
+  const f = $('filter').value.trim().toLowerCase();
+  const rows = data.processes.filter(p => !f || (p.name + ' ' + p.args + ' ' + p.pid).toLowerCase().includes(f));
+  $('pcount').textContent = `· les ${data.processes.length} plus actifs sur ${data.process_count}`;
+  $('procs').innerHTML = rows.map(p => `<tr><td>${esc(p.name)}${p.mine ? '' : ' <span class="muted">· système</span>'}</td><td>${p.pid}</td><td>${p.cpu.toFixed(1)} %</td><td>${MB(p.mem)}</td>
+    <td class="hide-sm">${esc(p.time)}</td><td class="cmd hide-sm">${esc(p.args)}</td><td style="text-align:right">${p.mine ? `<button class="b" data-do="kill" data-id="${p.pid}">Arrêter</button>` : ''}</td></tr>`).join('');
+}
+$('filter').oninput = () => data && drawProcs();
+
+// ---- buttons: press twice to be sure ----
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-log]'); if (t) { logTab = t.dataset.log; draw(); $('log').scrollTop = 1e9; return; }
+  const b = e.target.closest('[data-do]'); if (!b) return;
+  if (!b.classList.contains('sure')) { document.querySelectorAll('.sure').forEach(x => { x.classList.remove('sure'); x.textContent = x._t; });
+    b._t = b.textContent; b.classList.add('sure'); b.textContent = 'Sûr ?'; clearTimeout(b._x); b._x = setTimeout(() => { b.classList.remove('sure'); b.textContent = b._t; }, 3000); return; }
+  b.disabled = true; b.textContent = '…';
+  try { const j = await call('/act', { do:b.dataset.do, id:b.dataset.id, kind:b.dataset.kind }); toast(j.ok); }
+  catch (err) { if (err.message !== 'login') toast(err.message); }
+  setTimeout(refresh, 800);
+});
+$('clearV').onclick = async e => {
+  const b = e.currentTarget;
+  if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'Effacer, sûr ?'; setTimeout(() => { b.classList.remove('sure'); b.textContent = 'Effacer la liste'; }, 3000); return; }
+  b.classList.remove('sure'); b.textContent = 'Effacer la liste';
+  try { toast((await call('/act', { do:'clear-visitors' })).ok); refresh(); } catch (err) { if (err.message !== 'login') toast(err.message); }
+};
+
+// ---- refresh every 5 seconds while the page is in view ----
+let busy = false;
+async function refresh() {
+  if (busy || document.hidden || !token) return; busy = true;
+  try { data = await call('/status'); draw(); }
+  catch (e) { if (e.message !== 'login') $('when').textContent = 'le Mac mini ne répond pas · ' + e.message; }
+  busy = false;
+}
+function start() { $('gate').classList.add('hidden'); $('app').classList.remove('hidden'); refresh(); clearInterval(timer); timer = setInterval(refresh, 5000); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+if (token) start(); else showGate();
+</script>
+</body>
+</html>
