@@ -87,6 +87,10 @@
 
     <section class="card"><h2><span>Journaux</span><span class="tabs" id="logTabs"></span></h2><pre id="log"></pre></section>
 
+    <section class="card"><h2>Contrôle à distance depuis le VR Lab</h2>
+      <p class="muted" id="remoteNote">Fermé.</p>
+      <button class="b" id="allowRemote">Permettre le contrôle du VR Lab (10 min)</button>
+      <button class="b" id="denyRemote">Refermer</button></section>
     <section class="card"><h2>Appareils qui peuvent entrer</h2><div id="keys"></div>
       <p class="muted">Pour en ajouter un : lancer ~/voice-engine/mini.sh sur le Mac mini, puis ouvrir cette page sur l’appareil.</p>
       <button class="b" id="logout">Se déconnecter ici</button></section>
@@ -203,6 +207,7 @@ function draw() {
     : '<tr><td colspan="7" class="muted">Aucune visite notée.</td></tr>';
   $('vNote').textContent = (V.total ? V.total + ' visites gardées sur le Mac mini.' : '') + (V.relay === false ? ' Le relais du lab ne répond pas.' : '');
 
+  $('remoteNote').textContent = data.remote_until > Date.now() ? 'Ouvert jusqu’à ' + new Date(data.remote_until).toLocaleTimeString('fr-CA') + ' : la fenêtre ÉCRAN du VR Lab peut se connecter.' : 'Fermé. Rien ne peut prendre la main sur le Mac mini.';
   drawProcs();
   $('ports').innerHTML = data.ports.map(p => `<tr><td>${esc(p.name)}</td><td>${p.pid}</td><td class="cmd">${esc(p.addr)}</td></tr>`).join('');
 
@@ -221,6 +226,8 @@ function drawProcs() {
   $('procs').innerHTML = rows.map(p => `<tr><td>${esc(p.name)}${p.mine ? '' : ' <span class="muted">· système</span>'}</td><td>${p.pid}</td><td>${p.cpu.toFixed(1)} %</td><td>${MB(p.mem)}</td>
     <td class="hide-sm">${esc(p.time)}</td><td class="cmd hide-sm">${esc(p.args)}</td><td style="text-align:right">${p.mine ? `<button class="b" data-do="kill" data-id="${p.pid}">Arrêter</button>` : ''}</td></tr>`).join('');
 }
+$('allowRemote').onclick = async () => { try { toast((await call('/act', { do:'allow-remote' })).ok); refresh(); } catch (e) { if (e.message !== 'login') toast(e.message); } };
+$('denyRemote').onclick = async () => { try { toast((await call('/act', { do:'deny-remote' })).ok); refresh(); } catch (e) { if (e.message !== 'login') toast(e.message); } };
 $('filter').oninput = () => data && drawProcs();
 
 // ---- buttons: press twice to be sure ----
