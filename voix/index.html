@@ -168,7 +168,12 @@ async function loadVoices() {
 /* her voice as it is made: raw 16-bit PCM read as it arrives and played
    back to back at her speed, so she starts within a moment */
 const STREAM = { ac: null, sources: [] };
+/* iPhone: play even with the silent switch on (Safari 17+), and start a fresh
+   sound context when iOS has suspended or interrupted the old one */
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {}
 function streamCtx() {
+  const a = STREAM.ac;
+  if (a && (a.state === 'closed' || a.state === 'interrupted')) { try { a.close(); } catch (_) {} STREAM.ac = null; }
   if (!STREAM.ac) STREAM.ac = new (window.AudioContext || window.webkitAudioContext)();
   if (STREAM.ac.state !== 'running') STREAM.ac.resume().catch(() => {});
   return STREAM.ac;
@@ -234,6 +239,8 @@ $('go').onclick = async () => {
     if (lastUrl) URL.revokeObjectURL(lastUrl);
     lastUrl = URL.createObjectURL(toWav(got.all, got.sr, got.rate));
     player.src = lastUrl;
+    /* the sound context was not allowed to play (iOS): play the same take in the player */
+    if (STREAM.ac.state !== 'running') { player.play().catch(() => {}); }
     status(firstAt ? `Premier son en ${((firstAt - t0) / 1000).toFixed(1)} s. Appuie encore pour une autre prise.` : 'Je n’ai rien reçu.', !firstAt);
     take++;
   } catch (e) { status(e.message, true); }
