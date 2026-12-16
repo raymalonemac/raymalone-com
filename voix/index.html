@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Voix — studio</title>
+<style>
+  :root { --bg:#050203; --panel:#120709; --line:#2a1013; --ink:#f3e9ea; --dim:#9c8587; --red:#e0283a; --red2:#ff5a68; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif; }
+  body { min-height:100vh; background:radial-gradient(120% 70% at 50% -10%, #2b070c 0%, var(--bg) 60%); }
+  main { max-width:620px; margin:0 auto; padding:28px 18px 60px; }
+  h1 { font-size:13px; letter-spacing:.32em; text-transform:uppercase; color:var(--red2); margin:0 0 22px; font-weight:600; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:18px; margin-bottom:14px; }
+  label { display:block; font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:var(--dim); margin:0 0 8px; }
+  textarea, select, input[type=text], input[type=password] { width:100%; background:#000; color:var(--ink); border:1px solid var(--line); border-radius:12px; padding:12px 14px; font:inherit; outline:none; }
+  textarea { min-height:110px; resize:vertical; font-size:18px; }
+  textarea:focus, select:focus, input:focus { border-color:var(--red); }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .slider { margin-top:14px; }
+  .slider .top { display:flex; justify-content:space-between; align-items:baseline; }
+  .slider .top span { font-variant-numeric:tabular-nums; color:var(--ink); font-size:14px; }
+  input[type=range] { width:100%; accent-color:var(--red); margin:6px 0 0; }
+  button { font:inherit; border:0; border-radius:14px; cursor:pointer; }
+  .go { width:100%; padding:16px; font-size:18px; font-weight:600; color:#fff; background:linear-gradient(180deg,var(--red2),var(--red)); box-shadow:0 8px 30px -8px rgba(224,40,58,.7); }
+  .go:disabled { opacity:.5; cursor:wait; }
+  .ghost { padding:10px 14px; background:#000; color:var(--ink); border:1px solid var(--line); }
+  .ghost:hover { border-color:var(--red); }
+  .new { display:none; }
+  .new.on { display:block; }
+  #status { min-height:22px; margin:12px 2px 0; color:var(--dim); font-size:14px; }
+  #status.err { color:var(--red2); }
+  audio { width:100%; margin-top:12px; filter:invert(1) hue-rotate(160deg); opacity:.9; }
+  .save { display:flex; gap:10px; margin-top:12px; }
+  .save input { flex:1; }
+  details summary { cursor:pointer; color:var(--dim); font-size:13px; }
+  details .row { margin-top:12px; }
+  .hint { color:var(--dim); font-size:13px; margin:10px 2px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Studio de voix</h1>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:end;gap:10px"><label for="text" style="margin:0 0 8px">Phrase</label><button class="ghost" id="mic" style="margin-bottom:8px">🎤 Dicter</button></div>
+    <textarea id="text">Bonjour ! On joue ensemble ? Combien font trois plus quatre ?</textarea>
+  </div>
+
+  <div class="card">
+    <div class="row" style="margin-bottom:14px"><div><label for="lang">Langue</label>
+      <select id="lang"><option value="fr">Français</option><option value="en">English</option><option value="es">Español</option></select></div><div></div></div>
+    <label for="voice">Voix</label>
+    <select id="voice"><option value="a13">Sa voix (A13, celle des jeux)</option><option value="new">✨ Nouvelle voix…</option></select>
+
+    <div class="new" id="newBox">
+      <div class="slider"><div class="top"><label for="age">Âge</label><span id="ageV"></span></div><input id="age" type="range" min="6" max="70" step="1" value="17"></div>
+      <div class="row" style="margin-top:14px">
+        <div><label for="style">Timbre</label>
+          <select id="style"><option value="douce">Douce</option><option value="claire">Claire</option><option value="grave">Grave</option><option value="rieuse">Rieuse</option><option value="conteuse">Conteuse</option></select></div>
+        <div><label>&nbsp;</label><button class="ghost" id="dice" style="width:100%">🎲 Une autre voix</button></div>
+      </div>
+    </div>
+
+    <div class="slider"><div class="top"><label for="speed">Vitesse</label><span id="speedV"></span></div><input id="speed" type="range" min="0.7" max="1.4" step="0.02" value="1"></div>
+    <div class="slider"><div class="top"><label for="pitch">Hauteur</label><span id="pitchV"></span></div><input id="pitch" type="range" min="-6" max="6" step="0.5" value="0"></div>
+  </div>
+
+  <button class="go" id="go">▶︎ Écouter</button>
+  <div id="status"></div>
+  <audio id="player" controls></audio>
+
+  <div class="card" style="margin-top:14px">
+    <label for="name">Garder cette voix</label>
+    <div class="save"><input id="name" type="text" placeholder="Nom (ex. Pluuume douce)"><button class="ghost" id="save">💾 Sauver</button></div>
+    <p class="hint">Sauve la voix telle que tu l’entends (voix, vitesse, hauteur) sur le Mac mini. Elle apparaît ensuite dans la liste.</p>
+  </div>
+
+  <div class="card">
+    <details id="conn"><summary>Connexion au Mac mini</summary>
+      <div class="row"><div><label for="srv">Adresse</label><input id="srv" type="text" placeholder="https://….trycloudflare.com"></div>
+      <div><label for="code">Code</label><input id="code" type="password" inputmode="numeric"></div></div>
+      <p class="hint">Le code est affiché par studio.py sur le Mac mini. Le lien qu’il donne le remplit tout seul.</p>
+    </details>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const store = { get: k => { try { return localStorage.getItem(k) || ''; } catch (_) { return ''; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} } };
+const hash = new URLSearchParams(location.hash.slice(1));
+if (hash.get('s')) store.set('vs_srv', hash.get('s'));
+if (hash.get('c')) store.set('vs_code', hash.get('c'));
+if (location.hash) history.replaceState(null, '', location.pathname);
+const DEFAULT_SRV = 'https://vrlab.raymalone.com/voix';
+if (!hash.get('s') && /trycloudflare/.test(store.get('vs_srv'))) store.set('vs_srv', '');
+$('srv').value = store.get('vs_srv') || DEFAULT_SRV; $('code').value = store.get('vs_code');
+$('srv').onchange = () => { store.set('vs_srv', $('srv').value.trim()); loadVoices(); };
+$('code').onchange = () => { store.set('vs_code', $('code').value.trim()); loadVoices(); };
+if (!$('srv').value || !$('code').value) $('conn').open = true;
+
+let seed = +store.get('vs_seed') || 1, take = 1;
+const status = (t, err) => { $('status').textContent = t; $('status').className = err ? 'err' : ''; };
+const label = () => {
+  $('ageV').textContent = $('age').value + ' ans';
+  $('speedV').textContent = '×' + (+$('speed').value).toFixed(2);
+  const p = +$('pitch').value; $('pitchV').textContent = (p > 0 ? '+' : '') + p + ' demi-ton' + (Math.abs(p) > 1 ? 's' : '');
+  $('newBox').classList.toggle('on', $('voice').value === 'new');
+};
+const SAMPLE = { fr: 'Bonjour ! On joue ensemble ? Combien font trois plus quatre ?', en: 'Hello! Shall we play together? How much is three plus four?', es: '¡Hola! ¿Jugamos juntos? ¿Cuánto es tres más cuatro?' };
+$('lang').value = store.get('vs_lang') || 'fr';
+$('lang').addEventListener('change', () => {
+  store.set('vs_lang', $('lang').value);
+  if (Object.values(SAMPLE).includes($('text').value.trim())) $('text').value = SAMPLE[$('lang').value];
+});
+['age', 'speed', 'pitch', 'voice', 'style', 'lang'].forEach(id => $(id).addEventListener('input', () => { label(); take = 1; }));
+label();
+
+function body(extra) {
+  return JSON.stringify(Object.assign({ code: $('code').value.trim(), voice: $('voice').value, age: +$('age').value, style: $('style').value,
+    seed, speed: +$('speed').value, pitch: +$('pitch').value, take, lang: $('lang').value }, extra));
+}
+async function call(path, extra) {
+  const base = $('srv').value.trim().replace(/\/+$/, '');
+  if (!base) throw new Error('Ouvre le lien donné par studio.py sur le Mac mini.');
+  let r;
+  try { r = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body(extra) }); }
+  catch (_) { throw new Error('Le Mac mini ne répond pas. studio.py tourne-t-il encore ?'); }
+  if (!r.ok) { let m = 'Erreur ' + r.status; try { m = (await r.json()).error || m; } catch (_) {} throw new Error(m); }
+  return r;
+}
+function fillVoices(list, pick) {
+  const cur = pick || $('voice').value;
+  $('voice').innerHTML = list.map(v => `<option value="${v.id}">${v.name.replace(/</g, '&lt;')}</option>`).join('') + '<option value="new">✨ Nouvelle voix…</option>';
+  $('voice').value = [...$('voice').options].some(o => o.value === cur) ? cur : 'a13';
+  label();
+}
+async function loadVoices() {
+  try { const j = await (await call('/voices')).json(); fillVoices(j.voices); status('Connecté au Mac mini.'); }
+  catch (e) { status(e.message, true); }
+}
+
+const player = $('player');
+const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+let lastUrl = null;
+$('go').onclick = async () => {
+  player.src = SILENT; player.play().catch(() => {});   // iPhone: allow the sound that comes later
+  $('go').disabled = true;
+  status($('voice').value === 'new' ? 'Je crée la voix, puis je lis… (premier essai un peu plus long)' : 'Je lis…');
+  const t0 = performance.now();
+  try {
+    const r = await call('/say', { text: $('text').value });
+    if (lastUrl) URL.revokeObjectURL(lastUrl);
+    lastUrl = URL.createObjectURL(await r.blob());
+    player.src = lastUrl; await player.play().catch(() => {});
+    status(`Prêt en ${((performance.now() - t0) / 1000).toFixed(1)} s. Appuie encore pour une autre prise.`);
+    take++;
+  } catch (e) { status(e.message, true); }
+  $('go').disabled = false;
+};
+$('dice').onclick = () => { seed = 1 + Math.floor(Math.random() * 99999); store.set('vs_seed', seed); take = 1; status('Nouvelle voix tirée au sort. Appuie sur Écouter.'); };
+$('save').onclick = async () => {
+  const name = $('name').value.trim();
+  if (!name) { status('Donne un nom à la voix.', true); return; }
+  try { const j = await (await call('/save', { name })).json(); fillVoices(j.voices, j.id); $('pitch').value = 0; $('speed').value = 1; label(); status(`Voix « ${name} » sauvée sur le Mac mini.`); }
+  catch (e) { status(e.message, true); }
+};
+/* Dictation: the microphone is recorded here and written out on the Mac mini
+   (Whisper, locally), never by an online service. */
+const rec = { on: false, ctx: null, stream: null, node: null, bufs: [], sr: 48000, timer: null };
+function wavBase64(chunks, sr) {
+  const n = chunks.reduce((a, c) => a + c.length, 0), all = new Float32Array(n);
+  let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+  const step = sr / 16000, m = Math.floor(n / step), pcm = new Int16Array(m);
+  for (let i = 0; i < m; i++) pcm[i] = Math.max(-1, Math.min(1, all[Math.floor(i * step)])) * 32767;
+  const b = new DataView(new ArrayBuffer(44 + m * 2)), w = (o, s) => [...s].forEach((ch, i) => b.setUint8(o + i, ch.charCodeAt(0)));
+  w(0, 'RIFF'); b.setUint32(4, 36 + m * 2, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+  b.setUint32(24, 16000, true); b.setUint32(28, 32000, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); w(36, 'data'); b.setUint32(40, m * 2, true);
+  for (let i = 0; i < m; i++) b.setInt16(44 + i * 2, pcm[i], true);
+  let s = ''; const u = new Uint8Array(b.buffer); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+async function micStart() {
+  try { rec.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch (_) { status('Le micro est refusé. Autorise-le pour ce site.', true); return; }
+  rec.ctx = new (window.AudioContext || window.webkitAudioContext)(); rec.sr = rec.ctx.sampleRate; rec.bufs = [];
+  const src = rec.ctx.createMediaStreamSource(rec.stream); rec.node = rec.ctx.createScriptProcessor(4096, 1, 1);
+  rec.node.onaudioprocess = e => rec.bufs.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+  src.connect(rec.node); rec.node.connect(rec.ctx.destination);
+  rec.on = true; $('mic').textContent = '⏹ Arrêter'; status('Je t’écoute… appuie sur Arrêter quand tu as fini.');
+  rec.timer = setTimeout(micStop, 20000);
+}
+async function micStop() {
+  if (!rec.on) return;
+  rec.on = false; clearTimeout(rec.timer); $('mic').textContent = '🎤 Dicter';
+  rec.node.disconnect(); rec.stream.getTracks().forEach(t => t.stop()); rec.ctx.close();
+  status('J’écris ce que tu as dit…');
+  try {
+    const j = await (await call('/listen', { wav: wavBase64(rec.bufs, rec.sr) })).json();
+    if (j.text) { $('text').value = j.text; take = 1; status('Voilà. Appuie sur Écouter.'); } else status('Je n’ai rien entendu.', true);
+  } catch (e) { status(e.message, true); }
+}
+$('mic').onclick = () => rec.on ? micStop() : micStart();
+$('text').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('go').click(); });
+loadVoices();
+</script>
+</body>
+</html>
