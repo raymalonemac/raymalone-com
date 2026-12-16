@@ -37,6 +37,10 @@
   details summary { cursor:pointer; color:var(--dim); font-size:13px; }
   details .row { margin-top:12px; }
   .hint { color:var(--dim); font-size:13px; margin:10px 2px 0; }
+  .trans { margin-top:14px; }
+  .trans label { color:var(--red2); }
+  #trans { background:#000; border:1px solid var(--red); border-radius:12px; padding:12px 14px; font-size:18px; min-height:24px; }
+  #trans.wait { color:var(--dim); border-color:var(--line); }
 </style>
 </head>
 <body>
@@ -46,6 +50,7 @@
   <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:end;gap:10px"><label for="text" style="margin:0 0 8px">Phrase</label><button class="ghost" id="mic" style="margin-bottom:8px">🎤 Dicter</button></div>
     <textarea id="text">Bonjour ! On joue ensemble ? Combien font trois plus quatre ?</textarea>
+    <div id="transBox" class="trans" hidden><label>Traduction · <span id="transLang"></span> · c’est elle que tu entends</label><div id="trans"></div></div>
   </div>
 
   <div class="card">
@@ -104,28 +109,35 @@ const label = () => {
   const p = +$('pitch').value; $('pitchV').textContent = (p > 0 ? '+' : '') + p + ' demi-ton' + (Math.abs(p) > 1 ? 's' : '');
   $('newBox').classList.toggle('on', $('voice').value === 'new');
 };
-const SAMPLE = { fr: 'Bonjour ! On joue ensemble ? Combien font trois plus quatre ?', en: 'Hello! Shall we play together? How much is three plus four?', es: '¡Hola! ¿Jugamos juntos? ¿Cuánto es tres más cuatro?' };
 $('lang').value = store.get('vs_lang') || 'fr';
-/* Changing the language puts the phrase into it (on the Mac mini). The
-   original is kept, so going back to its language gives it back word for word. */
-let orig = null, prevLang = $('lang').value, pendingTr = null;
-$('lang').addEventListener('change', () => { pendingTr = retell().finally(() => { pendingTr = null; }); });
-async function retell() {
-  const lang = $('lang').value, was = prevLang; prevLang = lang;
-  store.set('vs_lang', lang);
-  const now = $('text').value.trim();
-  if (!now) return;
-  if (Object.values(SAMPLE).includes(now)) { $('text').value = SAMPLE[lang]; return; }
-  if (!orig || orig.shown !== now) orig = { text: now, lang: was, shown: now };
-  if (lang === orig.lang) { $('text').value = orig.text; orig.shown = orig.text; return; }
-  status('Je traduis… (la première fois, le traducteur se charge : jusqu’à une minute)');
-  $('go').disabled = true;
-  try {
-    const j = await (await call('/translate', { text: orig.text, from: orig.lang })).json();
-    if (j.text) { $('text').value = j.text; orig.shown = j.text; take = 1; status('Traduit. Appuie sur Écouter.'); }
-  } catch (e) { status('La traduction a échoué : ' + e.message, true); }
-  $('go').disabled = false;
+/* The phrase stays as written. When it is not in the chosen language, its
+   translation (made on the Mac mini) shows underneath, and that is what she says. */
+const LNAME = { fr: 'français', en: 'English', es: 'español' };
+let tr = { key: '', text: '', same: true }, pendingTr = null, trTimer = null;
+const trKey = () => $('lang').value + '|' + $('text').value.trim();
+function showTr(wait) {
+  const box = $('transBox'), out = $('trans');
+  $('transLang').textContent = LNAME[$('lang').value];
+  if (wait) { box.hidden = false; out.classList.add('wait'); out.textContent = 'Je traduis…'; return; }
+  out.classList.remove('wait');
+  box.hidden = !(tr.text && !tr.same);
+  out.textContent = tr.text;
 }
+async function doTr() {
+  const key = trKey(), text = $('text').value.trim();
+  if (key === tr.key) return;
+  if (!text) { tr = { key, text: '', same: true }; return showTr(); }
+  showTr(true);
+  try {
+    const j = await (await call('/translate', { text })).json();
+    if (key !== trKey()) return;                  // the phrase changed meanwhile
+    tr = { key, text: j.text || '', same: !!j.same };
+  } catch (e) { tr = { key: '', text: '', same: true }; status('La traduction a échoué : ' + e.message, true); }
+  showTr();
+}
+const translateNow = () => { clearTimeout(trTimer); pendingTr = doTr().finally(() => { pendingTr = null; }); return pendingTr; };
+$('text').addEventListener('input', () => { clearTimeout(trTimer); trTimer = setTimeout(translateNow, 700); });
+$('lang').addEventListener('change', () => { store.set('vs_lang', $('lang').value); translateNow(); });
 ['age', 'speed', 'pitch', 'voice', 'style', 'lang'].forEach(id => $(id).addEventListener('input', () => { label(); take = 1; }));
 label();
 
@@ -208,13 +220,15 @@ const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAA
 let lastUrl = null;
 $('go').onclick = async () => {
   player.src = SILENT; player.play().catch(() => {});   // iPhone: allow the sound that comes later
-  if (pendingTr) await pendingTr;                        // never read the phrase before its translation
+  if (trKey() !== tr.key) translateNow();               // never read the phrase before its translation
+  if (pendingTr) await pendingTr;
+  const spoken = tr.key === trKey() && !tr.same && tr.text ? tr.text : $('text').value;
   streamCtx(); streamStop(); player.pause();
   $('go').disabled = true;
   status($('voice').value === 'new' ? 'Je crée la voix, puis elle parle… (premier essai un peu plus long)' : 'Elle commence…');
   const t0 = performance.now();
   try {
-    const r = await call('/say', { text: $('text').value, stream: true });
+    const r = await call('/say', { text: spoken, stream: true });
     let firstAt = 0;
     const got = await playStream(r, () => { firstAt = performance.now(); status(`Elle parle (premier son en ${((firstAt - t0) / 1000).toFixed(1)} s).`); });
     if (lastUrl) URL.revokeObjectURL(lastUrl);
@@ -263,18 +277,14 @@ async function micStop() {
   rec.node.disconnect(); rec.stream.getTracks().forEach(t => t.stop()); rec.ctx.close();
   status('J’écris ce que tu as dit…');
   try {
-    const j = await (await call('/listen', { wav: wavBase64(rec.bufs, rec.sr) })).json();
+    const j = await (await call('/listen', { wav: wavBase64(rec.bufs, rec.sr), translate: false })).json();
     if (!j.text) { status('Je n’ai rien entendu.', true); }
-    else {
-      $('text').value = j.text; take = 1; orig = null;
-      const NAMES = { fr: 'français', en: 'anglais', es: 'espagnol' };
-      status(j.translated ? `Entendu en ${NAMES[j.from] || j.from} : « ${j.heard} » — traduit. Appuie sur Écouter.` : 'Voilà. Appuie sur Écouter.');
-    }
+    else { $('text').value = j.text; take = 1; status('Voilà. Appuie sur Écouter.'); translateNow(); }
   } catch (e) { status(e.message, true); }
 }
 $('mic').onclick = () => rec.on ? micStop() : micStart();
 $('text').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('go').click(); });
-loadVoices();
+loadVoices().then(translateNow);
 </script>
 </body>
 </html>
