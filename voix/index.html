@@ -38,6 +38,13 @@
   details .row { margin-top:12px; }
   .hint { color:var(--dim); font-size:13px; margin:10px 2px 0; }
   .trans { margin-top:14px; }
+  .mine { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .mine:empty { display:none; }
+  .chip { display:flex; align-items:center; background:#000; border:1px solid var(--line); border-radius:999px; overflow:hidden; }
+  .chip.on { border-color:var(--red); }
+  .chip button { background:none; color:var(--ink); font:inherit; font-size:14px; padding:7px 4px 7px 14px; border-radius:0; }
+  .chip .x { color:var(--dim); padding:7px 12px 7px 8px; font-size:15px; }
+  .chip .x.sure { color:#fff; background:var(--red); padding:7px 12px; }
   .trans label { color:var(--red2); }
   #trans { background:#000; border:1px solid var(--red); border-radius:12px; padding:12px 14px; font-size:18px; min-height:24px; }
   #trans.wait { color:var(--dim); border-color:var(--line); }
@@ -58,6 +65,7 @@
       <select id="lang"><option value="fr">Français</option><option value="en">English</option><option value="es">Español</option></select></div><div></div></div>
     <label for="voice">Voix</label>
     <select id="voice"><option value="a13">Sa voix (A13, celle des jeux)</option><option value="new">✨ Nouvelle voix…</option></select>
+    <div id="mine" class="mine"></div>
 
     <div class="new" id="newBox">
       <div class="slider"><div class="top"><label for="age">Âge</label><span id="ageV"></span></div><input id="age" type="range" min="6" max="70" step="1" value="17"></div>
@@ -79,7 +87,7 @@
   <div class="card" style="margin-top:14px">
     <label for="name">Garder cette voix</label>
     <div class="save"><input id="name" type="text" placeholder="Nom (ex. Pluuume douce)"><button class="ghost" id="save">💾 Sauver</button></div>
-    <p class="hint">Sauve la voix telle que tu l’entends (voix, vitesse, hauteur) sur le Mac mini. Elle apparaît ensuite dans la liste.</p>
+    <p class="hint">Sauve la voix sur le Mac mini, avec sa vitesse. Si tu as changé la hauteur, une nouvelle voix est refaite à cette hauteur, propre, sans les artefacts du réglage. Le ✕ à côté d’une voix sauvée la supprime (appuie deux fois).</p>
   </div>
 
   <div class="card">
@@ -158,8 +166,29 @@ function fillVoices(list, pick) {
   const cur = pick || $('voice').value;
   $('voice').innerHTML = list.map(v => `<option value="${v.id}">${v.name.replace(/</g, '&lt;')}</option>`).join('') + '<option value="new">✨ Nouvelle voix…</option>';
   $('voice').value = [...$('voice').options].some(o => o.value === cur) ? cur : 'a13';
+  /* the saved voices, each with a little ✕ (press twice to delete) */
+  const mine = list.filter(v => v.id !== 'a13');
+  $('mine').innerHTML = mine.map(v => `<span class="chip${v.id === $('voice').value ? ' on' : ''}"><button data-pick="${v.id}">${v.name.replace(/</g, '&lt;')}</button><button class="x" data-del="${v.id}" title="Supprimer">✕</button></span>`).join('');
   label();
 }
+$('mine').addEventListener('click', async e => {
+  const pick = e.target.closest('[data-pick]'), del = e.target.closest('[data-del]');
+  if (pick) { $('voice').value = pick.dataset.pick; take = 1; label(); document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.contains(pick))); return; }
+  if (!del) return;
+  if (!del.classList.contains('sure')) {   // first press asks, second deletes
+    document.querySelectorAll('.x.sure').forEach(x => { x.classList.remove('sure'); x.textContent = '✕'; });
+    del.classList.add('sure'); del.textContent = 'Supprimer ?';
+    setTimeout(() => { if (del.isConnected) { del.classList.remove('sure'); del.textContent = '✕'; } }, 3500);
+    return;
+  }
+  try {
+    const name = del.parentElement.querySelector('[data-pick]').textContent;
+    const j = await (await call('/delete', { id: del.dataset.del })).json();
+    if ($('voice').value === del.dataset.del) $('voice').value = 'a13';
+    fillVoices(j.voices); status(`Voix « ${name} » supprimée.`);
+  } catch (err) { status(err.message, true); }
+});
+$('voice').addEventListener('change', () => document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.querySelector('[data-pick]').dataset.pick === $('voice').value)));
 async function loadVoices() {
   try { const j = await (await call('/voices')).json(); fillVoices(j.voices); status('Connecté au Mac mini.'); }
   catch (e) { status(e.message, true); }
@@ -250,8 +279,12 @@ $('dice').onclick = () => { seed = 1 + Math.floor(Math.random() * 99999); store.
 $('save').onclick = async () => {
   const name = $('name').value.trim();
   if (!name) { status('Donne un nom à la voix.', true); return; }
-  try { const j = await (await call('/save', { name })).json(); fillVoices(j.voices, j.id); $('pitch').value = 0; $('speed').value = 1; label(); status(`Voix « ${name} » sauvée sur le Mac mini.`); }
+  const baking = Math.abs(+$('pitch').value) >= 0.25;
+  status(baking ? 'Je fabrique une nouvelle voix propre à cette hauteur… (quelques secondes)' : 'Je sauve…');
+  $('save').disabled = true;
+  try { const j = await (await call('/save', { name })).json(); fillVoices(j.voices, j.id); $('pitch').value = 0; $('speed').value = 1; label(); status(`Voix « ${name} » sauvée sur le Mac mini${baking ? ', refaite à sa nouvelle hauteur, sans artefacts' : ''}.`); }
   catch (e) { status(e.message, true); }
+  $('save').disabled = false;
 };
 /* Dictation: the microphone is recorded here and written out on the Mac mini
    (Whisper, locally), never by an online service. */
