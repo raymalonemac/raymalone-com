@@ -194,7 +194,12 @@ async function micStop() {
   status('J’écris ce que tu as dit…');
   try {
     const j = await (await call('/listen', { wav: wavBase64(rec.bufs, rec.sr) })).json();
-    if (j.text) { $('text').value = j.text; take = 1; status('Voilà. Appuie sur Écouter.'); } else status('Je n’ai rien entendu.', true);
+    if (!j.text) { status('Je n’ai rien entendu.', true); }
+    else {
+      $('text').value = j.text; take = 1;
+      const NAMES = { fr: 'français', en: 'anglais', es: 'espagnol' };
+      status(j.translated ? `Entendu en ${NAMES[j.from] || j.from} : « ${j.heard} » — traduit. Appuie sur Écouter.` : 'Voilà. Appuie sur Écouter.');
+    }
   } catch (e) { status(e.message, true); }
 }
 $('mic').onclick = () => rec.on ? micStop() : micStart();
