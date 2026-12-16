@@ -79,9 +79,8 @@
 
   <div class="card">
     <details id="conn"><summary>Connexion au Mac mini</summary>
-      <div class="row"><div><label for="srv">Adresse</label><input id="srv" type="text" placeholder="https://….trycloudflare.com"></div>
-      <div><label for="code">Code</label><input id="code" type="password" inputmode="numeric"></div></div>
-      <p class="hint">Le code est affiché par studio.py sur le Mac mini. Le lien qu’il donne le remplit tout seul.</p>
+      <div style="margin-top:12px"><label for="srv">Adresse du studio</label><input id="srv" type="text"></div>
+      <p class="hint">Le studio tourne sur le Mac mini (studio.py). Normalement rien à changer ici.</p>
     </details>
   </div>
 </main>
@@ -90,14 +89,12 @@ const $ = id => document.getElementById(id);
 const store = { get: k => { try { return localStorage.getItem(k) || ''; } catch (_) { return ''; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} } };
 const hash = new URLSearchParams(location.hash.slice(1));
 if (hash.get('s')) store.set('vs_srv', hash.get('s'));
-if (hash.get('c')) store.set('vs_code', hash.get('c'));
 if (location.hash) history.replaceState(null, '', location.pathname);
 const DEFAULT_SRV = 'https://vrlab.raymalone.com/voix';
 if (!hash.get('s') && /trycloudflare/.test(store.get('vs_srv'))) store.set('vs_srv', '');
-$('srv').value = store.get('vs_srv') || DEFAULT_SRV; $('code').value = store.get('vs_code');
+$('srv').value = store.get('vs_srv') || DEFAULT_SRV;
 $('srv').onchange = () => { store.set('vs_srv', $('srv').value.trim()); loadVoices(); };
-$('code').onchange = () => { store.set('vs_code', $('code').value.trim()); loadVoices(); };
-if (!$('srv').value || !$('code').value) $('conn').open = true;
+
 
 let seed = +store.get('vs_seed') || 1, take = 1;
 const status = (t, err) => { $('status').textContent = t; $('status').className = err ? 'err' : ''; };
@@ -117,12 +114,12 @@ $('lang').addEventListener('change', () => {
 label();
 
 function body(extra) {
-  return JSON.stringify(Object.assign({ code: $('code').value.trim(), voice: $('voice').value, age: +$('age').value, style: $('style').value,
+  return JSON.stringify(Object.assign({ voice: $('voice').value, age: +$('age').value, style: $('style').value,
     seed, speed: +$('speed').value, pitch: +$('pitch').value, take, lang: $('lang').value }, extra));
 }
 async function call(path, extra) {
   const base = $('srv').value.trim().replace(/\/+$/, '');
-  if (!base) throw new Error('Ouvre le lien donné par studio.py sur le Mac mini.');
+  if (!base) throw new Error('Donne l’adresse du studio (Connexion au Mac mini).');
   let r;
   try { r = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body(extra) }); }
   catch (_) { throw new Error('Le Mac mini ne répond pas. studio.py tourne-t-il encore ?'); }
