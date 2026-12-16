@@ -108,8 +108,9 @@ const SAMPLE = { fr: 'Bonjour ! On joue ensemble ? Combien font trois plus quatr
 $('lang').value = store.get('vs_lang') || 'fr';
 /* Changing the language puts the phrase into it (on the Mac mini). The
    original is kept, so going back to its language gives it back word for word. */
-let orig = null, prevLang = $('lang').value;
-$('lang').addEventListener('change', async () => {
+let orig = null, prevLang = $('lang').value, pendingTr = null;
+$('lang').addEventListener('change', () => { pendingTr = retell().finally(() => { pendingTr = null; }); });
+async function retell() {
   const lang = $('lang').value, was = prevLang; prevLang = lang;
   store.set('vs_lang', lang);
   const now = $('text').value.trim();
@@ -117,12 +118,14 @@ $('lang').addEventListener('change', async () => {
   if (Object.values(SAMPLE).includes(now)) { $('text').value = SAMPLE[lang]; return; }
   if (!orig || orig.shown !== now) orig = { text: now, lang: was, shown: now };
   if (lang === orig.lang) { $('text').value = orig.text; orig.shown = orig.text; return; }
-  status('Je traduis…');
+  status('Je traduis… (la première fois, le traducteur se charge : jusqu’à une minute)');
+  $('go').disabled = true;
   try {
     const j = await (await call('/translate', { text: orig.text, from: orig.lang })).json();
     if (j.text) { $('text').value = j.text; orig.shown = j.text; take = 1; status('Traduit. Appuie sur Écouter.'); }
-  } catch (e) { status(e.message, true); }
-});
+  } catch (e) { status('La traduction a échoué : ' + e.message, true); }
+  $('go').disabled = false;
+}
 ['age', 'speed', 'pitch', 'voice', 'style', 'lang'].forEach(id => $(id).addEventListener('input', () => { label(); take = 1; }));
 label();
 
@@ -150,20 +153,74 @@ async function loadVoices() {
   catch (e) { status(e.message, true); }
 }
 
+/* her voice as it is made: raw 16-bit PCM read as it arrives and played
+   back to back at her speed, so she starts within a moment */
+const STREAM = { ac: null, sources: [] };
+function streamCtx() {
+  if (!STREAM.ac) STREAM.ac = new (window.AudioContext || window.webkitAudioContext)();
+  if (STREAM.ac.state !== 'running') STREAM.ac.resume().catch(() => {});
+  return STREAM.ac;
+}
+function streamStop() { for (const s of STREAM.sources) { try { s.stop(); } catch (_) {} } STREAM.sources = []; }
+async function playStream(resp, onFirst) {
+  const rate = +resp.headers.get('X-Rate') || 1, sr = +resp.headers.get('X-Sample-Rate') || 24000;
+  const ctx = streamCtx(), reader = resp.body.getReader(), all = [];
+  let left = null, pend = [], pendLen = 0, t = 0, first = true;
+  const flush = force => {
+    if (!pendLen || (!force && pendLen < sr * 0.2)) return;
+    const f = new Float32Array(pendLen); let o = 0;
+    for (const p of pend) { f.set(p, o); o += p.length; }
+    pend = []; pendLen = 0;
+    const buf = ctx.createBuffer(1, f.length, sr); buf.copyToChannel(f, 0);
+    const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate; src.connect(ctx.destination);
+    t = Math.max(t, ctx.currentTime + 0.05); src.start(t); t += f.length / sr / rate;
+    STREAM.sources.push(src);
+    if (first) { first = false; if (onFirst) onFirst(); }
+  };
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    let b = value;
+    if (left) { const m = new Uint8Array(left.length + b.length); m.set(left); m.set(b, left.length); b = m; left = null; }
+    const n = b.length >> 1;
+    if (b.length & 1) left = b.slice(b.length - 1);
+    const i16 = new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + n * 2)), f = new Float32Array(n);
+    for (let i = 0; i < n; i++) f[i] = i16[i] / 32768;
+    pend.push(f); pendLen += n; all.push(f); flush(false);
+  }
+  flush(true);
+  return { all, sr, rate };
+}
+
+/* what was heard, as a WAV at normal speed, for the player and to download */
+function toWav(chunks, sr, rate) {
+  const n = chunks.reduce((a, c) => a + c.length, 0), all = new Float32Array(n);
+  let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+  const m = Math.floor(n / rate), b = new DataView(new ArrayBuffer(44 + m * 2));
+  const w = (o, s) => [...s].forEach((ch, i) => b.setUint8(o + i, ch.charCodeAt(0)));
+  w(0, 'RIFF'); b.setUint32(4, 36 + m * 2, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+  b.setUint32(24, sr, true); b.setUint32(28, sr * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); w(36, 'data'); b.setUint32(40, m * 2, true);
+  for (let i = 0; i < m; i++) { const x = i * rate, k = Math.floor(x), fr = x - k, v = (all[k] || 0) * (1 - fr) + (all[k + 1] || 0) * fr; b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, v)) * 32767, true); }
+  return new Blob([b.buffer], { type: 'audio/wav' });
+}
 const player = $('player');
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 let lastUrl = null;
 $('go').onclick = async () => {
   player.src = SILENT; player.play().catch(() => {});   // iPhone: allow the sound that comes later
+  if (pendingTr) await pendingTr;                        // never read the phrase before its translation
+  streamCtx(); streamStop(); player.pause();
   $('go').disabled = true;
-  status($('voice').value === 'new' ? 'Je crée la voix, puis je lis… (premier essai un peu plus long)' : 'Je lis…');
+  status($('voice').value === 'new' ? 'Je crée la voix, puis elle parle… (premier essai un peu plus long)' : 'Elle commence…');
   const t0 = performance.now();
   try {
-    const r = await call('/say', { text: $('text').value });
+    const r = await call('/say', { text: $('text').value, stream: true });
+    let firstAt = 0;
+    const got = await playStream(r, () => { firstAt = performance.now(); status(`Elle parle (premier son en ${((firstAt - t0) / 1000).toFixed(1)} s).`); });
     if (lastUrl) URL.revokeObjectURL(lastUrl);
-    lastUrl = URL.createObjectURL(await r.blob());
-    player.src = lastUrl; await player.play().catch(() => {});
-    status(`Prêt en ${((performance.now() - t0) / 1000).toFixed(1)} s. Appuie encore pour une autre prise.`);
+    lastUrl = URL.createObjectURL(toWav(got.all, got.sr, got.rate));
+    player.src = lastUrl;
+    status(firstAt ? `Premier son en ${((firstAt - t0) / 1000).toFixed(1)} s. Appuie encore pour une autre prise.` : 'Je n’ai rien reçu.', !firstAt);
     take++;
   } catch (e) { status(e.message, true); }
   $('go').disabled = false;
