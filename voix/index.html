@@ -106,9 +106,22 @@ const label = () => {
 };
 const SAMPLE = { fr: 'Bonjour ! On joue ensemble ? Combien font trois plus quatre ?', en: 'Hello! Shall we play together? How much is three plus four?', es: '¡Hola! ¿Jugamos juntos? ¿Cuánto es tres más cuatro?' };
 $('lang').value = store.get('vs_lang') || 'fr';
-$('lang').addEventListener('change', () => {
-  store.set('vs_lang', $('lang').value);
-  if (Object.values(SAMPLE).includes($('text').value.trim())) $('text').value = SAMPLE[$('lang').value];
+/* Changing the language puts the phrase into it (on the Mac mini). The
+   original is kept, so going back to its language gives it back word for word. */
+let orig = null, prevLang = $('lang').value;
+$('lang').addEventListener('change', async () => {
+  const lang = $('lang').value, was = prevLang; prevLang = lang;
+  store.set('vs_lang', lang);
+  const now = $('text').value.trim();
+  if (!now) return;
+  if (Object.values(SAMPLE).includes(now)) { $('text').value = SAMPLE[lang]; return; }
+  if (!orig || orig.shown !== now) orig = { text: now, lang: was, shown: now };
+  if (lang === orig.lang) { $('text').value = orig.text; orig.shown = orig.text; return; }
+  status('Je traduis…');
+  try {
+    const j = await (await call('/translate', { text: orig.text, from: orig.lang })).json();
+    if (j.text) { $('text').value = j.text; orig.shown = j.text; take = 1; status('Traduit. Appuie sur Écouter.'); }
+  } catch (e) { status(e.message, true); }
 });
 ['age', 'speed', 'pitch', 'voice', 'style', 'lang'].forEach(id => $(id).addEventListener('input', () => { label(); take = 1; }));
 label();
@@ -196,7 +209,7 @@ async function micStop() {
     const j = await (await call('/listen', { wav: wavBase64(rec.bufs, rec.sr) })).json();
     if (!j.text) { status('Je n’ai rien entendu.', true); }
     else {
-      $('text').value = j.text; take = 1;
+      $('text').value = j.text; take = 1; orig = null;
       const NAMES = { fr: 'français', en: 'anglais', es: 'espagnol' };
       status(j.translated ? `Entendu en ${NAMES[j.from] || j.from} : « ${j.heard} » — traduit. Appuie sur Écouter.` : 'Voilà. Appuie sur Écouter.');
     }
