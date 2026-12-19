@@ -36,6 +36,7 @@ precision highp float;
 uniform vec2  u_res;
 uniform vec2  u_mouse;
 uniform float u_time;
+uniform float u_hue;
 
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -69,10 +70,9 @@ float band(float f, float t) {
   return pow(1.0 - s, 3.0);
 }
 
-// Turns a colour round the wheel, keeping its strength: red, orange, gold, green, blue, violet, pink, red.
-vec3 turn(vec3 c, float a) {
-  vec3 k = vec3(0.57735);
-  return max(c * cos(a) + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - cos(a)), 0.0);
+// A pure colour from its place on the wheel (0..1), as strong as it gets.
+vec3 pure(float h) {
+  return clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
 }
 
 void main() {
@@ -103,16 +103,11 @@ void main() {
   float pulse = 0.5 + 0.5 * sin(t * 0.7 - length(uv) * 3.4);
 
   vec3 black  = vec3(0.016, 0.008, 0.010);
-  vec3 blood  = vec3(0.34,  0.015, 0.030);
-  vec3 red    = vec3(0.86,  0.075, 0.055);
-  vec3 ember  = vec3(1.00,  0.42,  0.22);
-
-  // The whole palette drifts through every colour, once round in 40 seconds,
-  // a little ahead in some places and behind in others.
-  float hue = t * 0.157 + (f - 0.5) * 0.9 * smoothstep(0.0, 6.0, t);
-  blood = turn(blood, hue);
-  red   = turn(red,   hue);
-  ember = turn(ember, hue);
+  // One colour for the whole visit, picked at random when the page loads.
+  vec3 tone   = pure(u_hue);
+  vec3 blood  = tone * 0.34 + 0.008;
+  vec3 red    = tone * 0.90 + 0.030;
+  vec3 ember  = mix(pure(u_hue + 0.045), vec3(1.0), 0.22);
 
   vec3 col = mix(black, blood, depth);
   col = mix(col, red, vec3(bR, bG, bB) * (0.68 + 0.32 * pulse));
@@ -171,6 +166,13 @@ void main() {
   var uRes   = gl.getUniformLocation(prog, 'u_res');
   var uTime  = gl.getUniformLocation(prog, 'u_time');
   var uMouse = gl.getUniformLocation(prog, 'u_mouse');
+
+  // A new colour on every load, never close to the last one.
+  var hue = Math.random(), last = NaN;
+  try { last = parseFloat(localStorage.getItem('hue')); } catch (e) {}
+  if (last >= 0) hue = (last + 0.15 + Math.random() * 0.7) % 1;
+  try { localStorage.setItem('hue', hue.toFixed(3)); } catch (e) {}
+  gl.uniform1f(gl.getUniformLocation(prog, 'u_hue'), hue);
 
   // Cap the pixel ratio: five octaves of noise twice-warped is enough work
   // without also paying for a retina backing store.
