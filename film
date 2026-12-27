@@ -1,0 +1,48 @@
+#!/bin/bash
+# L'atelier du rack : installe tout ce qu'il faut sur ce Mac pour faire les films en 4K.
+#   curl -L raymalone.com/film | bash
+# Rien ne demande de mot de passe : tout va dans ton dossier. On peut le relancer sans danger.
+set -euo pipefail
+main() {
+  local SITE="https://raymalonemac.github.io/doubleD-musical-octo-computing-machine" DIR="$HOME/Atelier du rack" APPS="$HOME/Applications" TMP NODE
+  local BV="5.2.2" BSUM="dc4125399b8bfefe283cc1624d6cfc7809d1cac20ace51072127eb371f31f210"
+  say() { printf '\n\033[1;36m%s\033[0m\n' "$1"; }; die() { printf '\n\033[1;31m%s\033[0m\n' "$1"; exit 1; }
+  [ "$(uname -s)" = "Darwin" ] || die "Ce script est pour un Mac."
+  [ "$(uname -m)" = "arm64" ] || die "Il faut un Mac avec une puce Apple (M1 ou plus récent)."
+  [ "$(df -g "$HOME" | awk 'NR==2{print $4}')" -ge 12 ] || die "Il faut au moins 12 Go libres sur le disque."
+  mkdir -p "$DIR" "$APPS"; TMP="$(mktemp -d)"; trap 'hdiutil detach "$TMP/m" -quiet 2>/dev/null || true; rm -rf "$TMP"' EXIT
+  dmg() { mkdir -p "$TMP/m"; hdiutil attach "$1" -nobrowse -readonly -quiet -mountpoint "$TMP/m"; ditto "$TMP/m/$2" "$APPS/$2"; hdiutil detach "$TMP/m" -quiet; }
+
+  say "1/4  Blender"
+  if [ -d "$APPS/Blender.app" ] || [ -d "/Applications/Blender.app" ]; then echo "Déjà là."; else
+    curl -fL --progress-bar -o "$TMP/blender.dmg" "https://download.blender.org/release/Blender${BV%.*}/blender-$BV-macos-arm64.dmg"
+    [ "$(shasum -a 256 "$TMP/blender.dmg" | cut -d' ' -f1)" = "$BSUM" ] || die "Le fichier de Blender est abîmé. Relance le script."
+    dmg "$TMP/blender.dmg" "Blender.app"; echo "Installé."; fi
+
+  say "2/4  Google Chrome"
+  if [ -d "/Applications/Google Chrome.app" ] || [ -d "$APPS/Google Chrome.app" ]; then echo "Déjà là."; else
+    curl -fL --progress-bar -o "$TMP/chrome.dmg" "https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg"
+    dmg "$TMP/chrome.dmg" "Google Chrome.app"; codesign --verify --deep -R='anchor apple generic and certificate leaf[subject.OU] = "EQHXZ8M8AV"' "$APPS/Google Chrome.app" || { rm -rf "$APPS/Google Chrome.app"; die "Chrome n'est pas signé par Google. Relance le script."; }; echo "Installé."; fi
+
+  say "3/4  Node et l'atelier"
+  new_enough() { [ -x "$1" ] && "$1" -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>20||(a===20&&b>=11)?0:1)' 2>/dev/null; }
+  NODE=""; for n in "$(command -v node || true)" /opt/homebrew/bin/node /usr/local/bin/node "$DIR/node/bin/node"; do if [ -n "$n" ] && new_enough "$n"; then NODE="$n"; break; fi; done
+  if [ -z "$NODE" ]; then
+    local F; curl -fsSL -o "$TMP/sums" "https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt"; F="$(awk '/darwin-arm64\.tar\.gz$/{print $2}' "$TMP/sums")"
+    curl -fL --progress-bar -o "$TMP/$F" "https://nodejs.org/dist/latest-v22.x/$F"; (cd "$TMP" && grep " $F\$" sums | shasum -a 256 -c - >/dev/null) || die "Le fichier de Node est abîmé. Relance le script."
+    rm -rf "$DIR/node"; mkdir -p "$DIR/node"; tar -xzf "$TMP/$F" -C "$DIR/node" --strip-components 1; NODE="$DIR/node/bin/node"; fi
+  for f in atelier.mjs page.html; do curl -fsSL -o "$TMP/$f" "$SITE/atelier/$f?$(date +%s)"; done; "$NODE" --check "$TMP/atelier.mjs"; mv "$TMP/atelier.mjs" "$TMP/page.html" "$DIR/"; echo "$NODE $("$NODE" --version)"
+
+  say "4/4  Toujours prêt"
+  local L="$HOME/Library/LaunchAgents/com.raymalone.atelier.plist"; mkdir -p "$(dirname "$L")"
+  cat > "$L" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>Label</key><string>com.raymalone.atelier</string><key>ProgramArguments</key><array><string>$NODE</string><string>$DIR/atelier.mjs</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict><key>StandardOutPath</key><string>$DIR/journal.txt</string><key>StandardErrorPath</key><string>$DIR/journal.txt</string></dict></plist>
+PLIST
+  launchctl bootout "gui/$(id -u)/com.raymalone.atelier" 2>/dev/null || true; sleep 1; launchctl bootstrap "gui/$(id -u)" "$L"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do curl -fs http://localhost:8799/etat >/dev/null && break; sleep 1; done
+  curl -fs http://localhost:8799/etat >/dev/null || die "L'atelier ne démarre pas. Regarde : $DIR/journal.txt"
+  say "C'est prêt :  http://localhost:8799"; open "http://localhost:8799" || true
+}
+main "$@"
