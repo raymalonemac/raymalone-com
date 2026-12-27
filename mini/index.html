@@ -88,9 +88,10 @@
     <section class="card"><h2><span>Journaux</span><span class="tabs" id="logTabs"></span></h2><pre id="log"></pre></section>
 
     <section class="card"><h2>Contrôle à distance depuis le VR Lab</h2>
-      <p class="muted" id="remoteNote">Fermé.</p>
-      <button class="b" id="allowRemote">Permettre le contrôle du VR Lab (10 min)</button>
-      <button class="b" id="denyRemote">Refermer</button></section>
+      <p class="muted" id="remoteNote">…</p>
+      <p class="muted">À la maison, la fenêtre ÉCRAN du VR Lab s’ouvre toujours. Ailleurs, permets d’abord le réseau où tu es : mets cet appareil et le casque sur le même Wi-Fi.</p>
+      <div class="code"><input type="password" id="rayCode" autocomplete="off" placeholder="code Ray" aria-label="Code Ray"><button class="go" id="allowRemote">Permettre ce réseau, 24 h</button></div>
+      <button class="b" id="denyRemote">Refermer maintenant</button></section>
     <section class="card"><h2>Appareils qui peuvent entrer</h2><div id="keys"></div>
       <p class="muted">Pour en ajouter un : lancer ~/voice-engine/mini.sh sur le Mac mini, puis ouvrir cette page sur l’appareil.</p>
       <button class="b" id="logout">Se déconnecter ici</button></section>
@@ -207,7 +208,6 @@ function draw() {
     : '<tr><td colspan="7" class="muted">Aucune visite notée.</td></tr>';
   $('vNote').textContent = (V.total ? V.total + ' visites gardées sur le Mac mini.' : '') + (V.relay === false ? ' Le relais du lab ne répond pas.' : '');
 
-  $('remoteNote').textContent = data.remote_until > Date.now() ? 'Ouvert jusqu’à ' + new Date(data.remote_until).toLocaleTimeString('fr-CA') + ' : la fenêtre ÉCRAN du VR Lab peut se connecter.' : 'Fermé. Rien ne peut prendre la main sur le Mac mini.';
   drawProcs();
   $('ports').innerHTML = data.ports.map(p => `<tr><td>${esc(p.name)}</td><td>${p.pid}</td><td class="cmd">${esc(p.addr)}</td></tr>`).join('');
 
@@ -226,8 +226,19 @@ function drawProcs() {
   $('procs').innerHTML = rows.map(p => `<tr><td>${esc(p.name)}${p.mine ? '' : ' <span class="muted">· système</span>'}</td><td>${p.pid}</td><td>${p.cpu.toFixed(1)} %</td><td>${MB(p.mem)}</td>
     <td class="hide-sm">${esc(p.time)}</td><td class="cmd hide-sm">${esc(p.args)}</td><td style="text-align:right">${p.mine ? `<button class="b" data-do="kill" data-id="${p.pid}">Arrêter</button>` : ''}</td></tr>`).join('');
 }
-$('allowRemote').onclick = async () => { try { toast((await call('/act', { do:'allow-remote' })).ok); refresh(); } catch (e) { if (e.message !== 'login') toast(e.message); } };
-$('denyRemote').onclick = async () => { try { toast((await call('/act', { do:'deny-remote' })).ok); refresh(); } catch (e) { if (e.message !== 'login') toast(e.message); } };
+// the Mac's screen from away: asked of the relay, which checks this page's passkey session and Ray's code
+async function away(body) {
+  const r = await fetch(SERVER.replace(/\/mini$/, '/away'), { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ ...body, token }) }), j = await r.json().catch(() => ({ error:'Réponse illisible.' }));
+  if (r.status === 404) throw new Error('Le relais du Mac mini n’a pas encore pris la mise à jour. Réessaie dans quelques minutes.');
+  if (!r.ok) throw new Error(j.error === 'login' ? 'Entre d’abord avec ta clé d’accès.' : j.error || 'Erreur ' + r.status);
+  $('remoteNote').textContent = j.open ? 'Permis jusqu’à ' + new Date(j.until).toLocaleString('fr-CA', { weekday:'long', hour:'2-digit', minute:'2-digit' }) + (j.here ? ', depuis ce réseau.' : ', mais depuis un autre réseau que celui-ci.') : 'Fermé : seulement depuis la maison.';
+  return j;
+}
+/* a network often has two addresses; the headset may use the other one */
+const other = async () => { for (const u of ['https://1.1.1.1/cdn-cgi/trace', 'https://[2606:4700:4700::1111]/cdn-cgi/trace']) { try { const m = /^ip=(.+)$/m.exec(await (await fetch(u, { signal:AbortSignal.timeout(4000), cache:'no-store' })).text()); if (m) seenIps.add(m[1].trim()); } catch {} } }, seenIps = new Set();
+$('allowRemote').onclick = async () => { const b = $('allowRemote'), code = $('rayCode').value.trim(); if (!code) { $('rayCode').focus(); return toast('Tape ton code Ray.'); } b.disabled = true;
+  try { await other(); await away({ do:'allow', code, also:[...seenIps] }); $('rayCode').value = ''; toast('C’est permis pour 24 h.'); } catch (e) { toast(e.message); } b.disabled = false; };
+$('denyRemote').onclick = async () => { try { await away({ do:'close' }); toast('Refermé.'); } catch (e) { toast(e.message); } };
 $('filter').oninput = () => data && drawProcs();
 
 // ---- buttons: press twice to be sure ----
@@ -256,7 +267,7 @@ async function refresh() {
   catch (e) { if (e.message !== 'login') $('when').textContent = 'le Mac mini ne répond pas · ' + e.message; }
   busy = false;
 }
-function start() { $('gate').classList.add('hidden'); $('app').classList.remove('hidden'); refresh(); clearInterval(timer); timer = setInterval(refresh, 5000); }
+function start() { $('gate').classList.add('hidden'); $('app').classList.remove('hidden'); refresh(); away({ do:'look' }).catch(e => { $('remoteNote').textContent = e.message; }); clearInterval(timer); timer = setInterval(refresh, 5000); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 if (token) start(); else showGate();
 </script>
