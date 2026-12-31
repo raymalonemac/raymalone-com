@@ -1496,7 +1496,9 @@ function rebuildChapters(){
   const baked = S.pins.slice(0, S.baked);
   const tail  = S.pins.slice(S.baked);
   const list = cutChapters(baked);
-  if (tail.length){
+  /* new pins wait until there are enough of them to be worth a chapter;
+     until then they still show in the almanac and can be played by day */
+  if (tail.length >= 10){
     const extra = cutChapters(tail);
     for (const [a, b] of extra) list.push([a + S.baked, b + S.baked]);
   }
@@ -1544,7 +1546,6 @@ function paintPlate(sc){
   $('#n-c').textContent = sc.nC;
   $('#n-key').textContent = sc.keyName + ' ' + (lang === 'fr' ? sc.mode.nameFr : sc.mode.name);
   $('#n-bpm').textContent = sc.bpm;
-  $('#almanac-range').textContent = fmtDate(S.pins[0][P_T]) + ' \u2014 ' + fmtDate(S.pins[S.pins.length - 1][P_T]);
   const dots = $('#foot-dots');
   if (dots.childElementCount !== S.chapters.length){
     dots.innerHTML = '';
@@ -1566,6 +1567,8 @@ function paintAlmanac(){
   const first = keys[0], last = keys[keys.length - 1];
   let max = 1;
   for (const k of keys) max = Math.max(max, days.get(k)[1] - days.get(k)[0]);
+  $('#almanac-range').textContent =
+    fmtDate(S.pins[0][P_T]) + ' \u2014 ' + fmtDate(S.pins[S.pins.length - 1][P_T]);
   const el = $('#almanac'); el.innerHTML = '';
   const hereDay = S.score ? Math.floor(S.score.t0 / 1440) : -1;
   const hereEnd = S.score ? Math.floor(S.score.t1 / 1440) : -2;
@@ -1690,12 +1693,17 @@ function showLine(p){
                       '  \u00b7  ' + hhmm(p[P_T]) + files;
 }
 
+function liveNote(){
+  if (!S.live) return '';
+  return T().liveFound(S.live) + ' ' + fmtDate(S.pins[S.baked - 1][P_T]);
+}
+
 /* ---------------- choosing what to play ---------------- */
 function playChapter(i, autoplay){
   S.idx = ((i % S.chapters.length) + S.chapters.length) % S.chapters.length;
   const sc = compose(S.pins, S.chapters[S.idx], 'c' + S.idx);
   paintPlate(sc); paintAlmanac();
-  $('#foot-left').textContent = '';
+  $('#foot-left').textContent = liveNote();
   $('#wind').querySelector('span').textContent = T().wind;
   if (autoplay) startScore(sc, 0); else { S.score = sc; S.struck = 0; loop(); }
   paintAlmanac();
@@ -1704,7 +1712,7 @@ function playDay(d, range){
   const sc = compose(S.pins, range, 'd' + d);
   sc.dayLabel = fmtDate(d * 1440);
   paintPlate(sc);
-  $('#foot-left').textContent = '';
+  $('#foot-left').textContent = liveNote();
   startScore(sc, 0);
   paintAlmanac();
 }
@@ -1907,7 +1915,7 @@ async function askWhatIsNew(){
   S.live = add.length;
   rebuildChapters();
   paintAlmanac();
-  $('#foot-left').textContent = T().liveFound(add.length) + ' ' + fmtDate(lastMin);
+  $('#foot-left').textContent = liveNote();
 }
 
 /* ---------------- wiring ---------------- */
